@@ -107,6 +107,7 @@
   let installEvt = null, party = null;
   function render(opt = {}) {
     if (party) { party(); party = null; }
+    keepAwake();
     if (!S.game) return renderSetup();
     const e = ev();
     if (e.finished) renderWin(e); else renderGame(e, opt);
@@ -309,6 +310,28 @@
       $('input', el).select();
     }
   }
+
+  /* ---------- Display anlassen ---------- */
+  // Nur während eines laufenden Spiels. Nach 20 Minuten ohne Berührung darf das Display wieder ausgehen.
+  const IDLE = 20 * 60 * 1000; let lock = null, asking = false, idleT;
+  const playing = () => !!S.game && !document.hidden && !ev().finished;
+  const letSleep = () => { clearTimeout(idleT); if (lock) { const l = lock; lock = null; l.release().catch(() => {}); } };
+  async function keepAwake() {
+    if (!navigator.wakeLock) return;
+    if (!playing()) { letSleep(); return; }
+    clearTimeout(idleT); idleT = setTimeout(letSleep, IDLE);
+    if (lock || asking) return;
+    asking = true;
+    try {
+      const l = await navigator.wakeLock.request('screen'); lock = l;
+      l.addEventListener('release', () => { if (lock === l) lock = null; });
+    } catch (_) { /* z. B. Energiesparmodus: dann bleibt alles wie bisher */ }
+    asking = false;
+    if (!playing()) letSleep();
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+  document.addEventListener('pointerup', keepAwake);
+  document.addEventListener('keyup', keepAwake);
 
   /* ---------- Spiel starten / beenden ---------- */
   function startGame(players, first = 0) {
